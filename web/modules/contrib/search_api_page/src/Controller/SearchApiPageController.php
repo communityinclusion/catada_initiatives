@@ -4,9 +4,11 @@ namespace Drupal\search_api_page\Controller;
 
 use Drupal\Core\Cache\CacheableMetadata;
 use Drupal\Core\Controller\ControllerBase;
+use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Language\LanguageInterface;
 use Drupal\search_api\Item\ItemInterface;
 use Drupal\search_api\ParseMode\ParseModePluginManager;
+use Drupal\search_api\Query\QueryInterface;
 use Drupal\search_api\Query\ResultSetInterface;
 use Drupal\search_api\SearchApiException;
 use Drupal\search_api_page\Entity\SearchApiPage;
@@ -99,11 +101,23 @@ class SearchApiPageController extends ControllerBase {
     }
 
     $build['#theme'] = 'search_api_page';
+    $build['#search_api_page'] = $search_api_page->id();
     if ($search_api_page->showSearchForm()) {
       $build = $this->addSearchForm($build, $search_api_page, $keys);
     }
 
     if (empty($keys) && !$search_api_page->showAllResultsWhenNoSearchIsPerformed()) {
+      return $this->finishBuild($build, $search_api_page);
+    }
+
+    $min_length = $search_api_page->getMinKeysLength();
+    if (!empty($keys) && mb_strlen(trim($keys)) < $min_length) {
+      $langcode = $this->languageManager()
+        ->getCurrentLanguage(LanguageInterface::TYPE_CONTENT)
+        ->getId();
+      $build['#no_results_found'] = [
+        '#markup' => $this->formatPlural($min_length, 'Search terms must be at least 1 character.', 'Search terms must be at least @count characters.', [], ['langcode' => $langcode]),
+      ];
       return $this->finishBuild($build, $search_api_page);
     }
 
@@ -178,43 +192,40 @@ class SearchApiPageController extends ControllerBase {
   protected function createItemRenderArray(ItemInterface $item, SearchApiPageInterface $search_api_page) {
     try {
       $originalObject = $item->getOriginalObject();
-      if ($originalObject === NULL) {
-        return [];
-      }
-      /** @var \Drupal\Core\Entity\EntityInterface $entity */
-      $entity = $originalObject->getValue();
+      $datasource = $item->getDatasource();
     }
     catch (SearchApiException $e) {
       return [];
     }
 
-    if (!$entity) {
+    if ($originalObject === NULL || $originalObject->getValue() === NULL) {
       return [];
     }
 
     $viewedResult = [];
     if ($search_api_page->renderAsViewModes()) {
-      $datasource_id = 'entity:' . $entity->getEntityTypeId();
-      $bundle = $entity->bundle();
       $viewMode = $search_api_page->getViewModeConfig()
-        ->getViewMode($datasource_id, $bundle);
-      $viewedResult = $this->entityTypeManager()
-        ->getViewBuilder($entity->getEntityTypeId())
-        ->view($entity, $viewMode);
+        ->getViewMode($item->getDatasourceId(), $datasource->getItemBundle($originalObject));
+      $viewedResult = $datasource->viewItem($originalObject, $viewMode);
       $viewedResult['#search_api_excerpt'] = $item->getExcerpt();
+      $viewedResult['#search_api_highlighted_fields'] = $item->getExtraData('highlighted_fields', []);
     }
 
     if ($search_api_page->renderAsSnippets()) {
+      $value = $originalObject->getValue();
       $viewedResult = [
         '#theme' => 'search_api_page_result',
+        '#search_api_page' => $search_api_page->id(),
+        '#highlight_title' => $search_api_page->highlightTitles(),
         '#item' => $item,
-        '#entity' => $entity,
+        '#entity' => $value instanceof EntityInterface ? $value : NULL,
       ];
     }
 
     $metadata = CacheableMetadata::createFromRenderArray($viewedResult);
     $metadata->addCacheContexts(['url.path']);
     $metadata->addCacheTags(['search_api_page.style']);
+    $metadata->addCacheableDependency($search_api_page);
     $metadata->applyTo($viewedResult);
     return $viewedResult;
   }
@@ -244,6 +255,9 @@ class SearchApiPageController extends ControllerBase {
         'search_api_list:' . $searchApiPage->getIndex(),
       ],
     ];
+    CacheableMetadata::createFromRenderArray($build)
+      ->addCacheableDependency($searchApiPage)
+      ->applyTo($build);
     return $build;
   }
 
@@ -251,7 +265,8 @@ class SearchApiPageController extends ControllerBase {
    * Prepares the search query.
    *
    * @param \Symfony\Component\HttpFoundation\Request $request
-   *   The request.
+   *   The request. Unused. Deprecated in search_api_page:8.x-1.3 and is
+   *   removed from search_api_page:2.0.0.
    * @param \Drupal\search_api_page\SearchApiPageInterface $search_api_page
    *   The search api page.
    *
@@ -270,12 +285,14 @@ class SearchApiPageController extends ControllerBase {
       ->load($search_api_page->getIndex());
     $query = $search_api_index->query([
       'limit' => $search_api_page->getLimit(),
-      'offset' => $request->query->get('page') !== NULL ? $request->query->get('page') * $search_api_page->getLimit() : 0,
+      'offset' => max(0, $this->pagerManager->findPage()) * $search_api_page->getLimit(),
     ]);
     $query->setSearchID('search_api_page:' . $search_api_page->id());
+    $query->sort('search_api_relevance', QueryInterface::SORT_DESC);
 
     /** @var \Drupal\search_api\ParseMode\ParseModeInterface $parse_mode */
     $parse_mode = $this->parseModePluginManager->createInstance($search_api_page->getParseMode());
+    $parse_mode->setConjunction($search_api_page->getParseModeConjunction());
     $query->setParseMode($parse_mode);
 
     // Add filter for current language.

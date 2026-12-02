@@ -1,0 +1,10 @@
+name: 'CAPTCHA point entity test'
+type: module
+description: 'Provides an entity type with the ID "point" for tests.'
+package: Testing
+hidden: true
+
+# Information added by Drupal.org packaging script on 2026-11-03
+version: '8.x-1.19'
+project: 'captcha'
+datestamp: 1793669419

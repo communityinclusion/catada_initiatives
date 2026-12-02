@@ -9,7 +9,7 @@ package: Search
 type: module
 configure: entity.search_api_page.collection
 
-# Information added by Drupal.org packaging script on 2026-03-15
-version: '8.x-1.2'
+# Information added by Drupal.org packaging script on 2026-10-05
+version: '8.x-1.3'
 project: 'search_api_page'
-datestamp: 1773598841
+datestamp: 1791227196

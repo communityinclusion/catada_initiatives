@@ -187,6 +187,16 @@ class SearchApiPageForm extends EntityForm {
       '#states' => $default_index_states,
     ];
 
+    $form['page_fieldset']['min_keys_length'] = [
+      '#type' => 'number',
+      '#title' => $this->t('Minimum search length'),
+      '#description' => $this->t('Minimum number of characters a search must contain. Set to 0 for no minimum.'),
+      '#default_value' => $search_api_page->getMinKeysLength(),
+      '#min' => 0,
+      '#access' => !empty($default_index),
+      '#states' => $default_index_states,
+    ];
+
     $form['page_fieldset']['show_search_form'] = [
       '#type' => 'checkbox',
       '#title' => $this->t('Show search form above results'),
@@ -216,6 +226,19 @@ class SearchApiPageForm extends EntityForm {
       '#states' => $default_index_states,
     ];
 
+    $form['page_fieldset']['highlight_titles'] = [
+      '#type' => 'checkbox',
+      '#title' => $this->t('Highlight titles'),
+      '#description' => $this->t('Use highlighted titles from the Highlight processor, if available.'),
+      '#default_value' => $search_api_page->highlightTitles(),
+      '#access' => !empty($default_index),
+      '#states' => [
+        'visible' => [
+          ':input[name="style"]' => ['value' => 'search_results'],
+        ],
+      ],
+    ];
+
     $instances = $this->parseModePluginManager->getInstances();
     $options = [];
     foreach ($instances as $name => $instance) {
@@ -232,6 +255,27 @@ class SearchApiPageForm extends EntityForm {
       '#options' => $options,
       '#default_value' => $search_api_page->getParseMode(),
       '#required' => TRUE,
+    ];
+
+    $form['page_fieldset']['parse_mode_conjunction'] = [
+      '#type' => 'select',
+      '#title' => $this->t('Keyword conjunction'),
+      '#description' => $this->t('Whether results must contain all or any of the search keywords.'),
+      '#options' => [
+        'AND' => $this->t('Contains all of these words'),
+        'OR' => $this->t('Contains any of these words'),
+      ],
+      '#default_value' => $search_api_page->getParseModeConjunction(),
+      '#required' => TRUE,
+      '#states' => [
+        'invisible' => [
+          'select[name="parse_mode"]' => [
+            ['value' => 'direct'],
+            'or',
+            ['value' => 'phrase'],
+          ],
+        ],
+      ],
     ];
 
     if (empty($default_index)) {

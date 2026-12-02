@@ -28,4 +28,5 @@ csv_importer.revert:
     _controller: '\Drupal\csv_importer\Controller\HistoryController::revert'
   requirements:
     _permission: "access csv importer"
+    _csrf_token: "TRUE"
     import_id: \d+

@@ -77,16 +77,6 @@ class ImporterTest extends WebDriverTestBase {
     $this->moduleExtensionList = $this->container->get('extension.list.module');
     $this->languageManager = $this->container->get('language_manager');
 
-    $account = $this->drupalCreateUser([
-      'administer site configuration',
-      'administer users',
-      'administer nodes',
-      'access user profiles',
-      'access csv importer',
-    ]);
-
-    $this->drupalLogin($account);
-
     $content_type = [
       'type' => 'page',
       'name' => 'Basic page',
@@ -94,6 +84,19 @@ class ImporterTest extends WebDriverTestBase {
     ];
 
     NodeType::create($content_type)->save();
+
+    $account = $this->drupalCreateUser([
+      'administer site configuration',
+      'administer users',
+      'administer nodes',
+      'create page content',
+      'edit any page content',
+      'delete any page content',
+      'access user profiles',
+      'access csv importer',
+    ]);
+
+    $this->drupalLogin($account);
 
     FieldStorageConfig::create([
       'field_name' => 'field_text',
@@ -135,19 +138,8 @@ class ImporterTest extends WebDriverTestBase {
    * Tests the CSV file upload (add) process.
    */
   public function testFileUploadAddProcess() {
-    $this->drupalGet('/admin/content/csv-importer');
-    $this->getSession()->getPage()->selectFieldOption('Select entity type', 'Content');
-    $this->assertSession()->assertWaitOnAjaxRequest();
-    $this->getSession()->getPage()->selectFieldOption('Select entity bundle', 'Basic page');
-    $this->getSession()->getPage()->selectFieldOption('Select delimiter', ',');
-
-    $module_path = $this->moduleExtensionList->getPath('csv_importer');
-    $file_path = $this->root . '/' . $module_path . '/tests/files/sample.csv';
-    $this->assertFileExists($file_path, 'The CSV file exists and is accessible.');
-    $this->getSession()->getPage()->attachFileToField('Select CSV file', $file_path);
-    $this->getSession()->getPage()->pressButton('Import');
-
-    $this->assertSession()->waitForText('3 new content added', 30000);
+    $this->importCsv();
+    $this->assertSession()->pageTextContains('3 new content added');
   }
 
   /**
@@ -163,19 +155,7 @@ class ImporterTest extends WebDriverTestBase {
    * Tests the import history and revert functionality.
    */
   public function testHistoryAndRevert() {
-    $this->drupalGet('/admin/content/csv-importer');
-    $this->getSession()->getPage()->selectFieldOption('Select entity type', 'Content');
-    $this->assertSession()->assertWaitOnAjaxRequest();
-    $this->getSession()->getPage()->selectFieldOption('Select entity bundle', 'Basic page');
-    $this->getSession()->getPage()->selectFieldOption('Select delimiter', ',');
-
-    $module_path = $this->moduleExtensionList->getPath('csv_importer');
-    $file_path = $this->root . '/' . $module_path . '/tests/files/sample.csv';
-    $this->assertFileExists($file_path, 'The CSV file exists and is accessible.');
-    $this->getSession()->getPage()->attachFileToField('Select CSV file', $file_path);
-    $this->getSession()->getPage()->pressButton('Import');
-
-    $this->assertSession()->waitForText('new content added', 30000);
+    $this->importCsv();
     $this->assertSession()->pageTextContains('3 new content added');
 
     $this->drupalGet('/admin/content/csv-importer/history');
@@ -218,6 +198,33 @@ class ImporterTest extends WebDriverTestBase {
     $this->assertEquals('node', $import_record->entity_type);
     $this->assertEquals('page', $import_record->entity_bundle);
     $this->assertEquals(3, $import_record->imported_count);
+  }
+
+  /**
+   * Imports the sample CSV file into basic pages through the importer form.
+   */
+  protected function importCsv(): void {
+    $page = $this->getSession()->getPage();
+    $assert_session = $this->assertSession();
+
+    $this->drupalGet('/admin/content/csv-importer');
+    $page->selectFieldOption('Select entity type', 'Content');
+    $assert_session->assertWaitOnAjaxRequest();
+    $page->selectFieldOption('Select entity bundle', 'Basic page');
+    $page->selectFieldOption('Select delimiter', ',');
+
+    $module_path = $this->moduleExtensionList->getPath('csv_importer');
+    $file_path = $this->root . '/' . $module_path . '/tests/files/sample.csv';
+    $this->assertFileExists($file_path, 'The CSV file exists and is accessible.');
+    $page->attachFileToField('Select CSV file', $file_path);
+
+    // Attaching the file starts an Ajax upload. Pressing Import before it has
+    // finished submits the form without the file, so wait for the Remove
+    // button the finished upload adds.
+    $this->assertNotNull($assert_session->waitForButton('Remove'), 'The CSV file was uploaded.');
+
+    $page->pressButton('Import');
+    $assert_session->waitForText('new content added', 30000);
   }
 
 }

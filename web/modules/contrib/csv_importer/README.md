@@ -6,6 +6,7 @@ The module provides a powerful and flexible solution for importing data from CSV
 
 - Requirements
 - Installation
+- Permissions
 - Usage
 - Features
 - Sponsors
@@ -21,6 +22,19 @@ Install as you would normally install a contributed Drupal module. For further
 information, see
 [Installing Drupal Modules](https://www.drupal.org/docs/extending-drupal/installing-drupal-modules).
 
+## Permissions
+
+"Access CSV Importer" only opens the import form. You also need permission for
+the content you are importing:
+
+- Creating content requires the create permission, for example "Basic page:
+  Create new content", or "Administer users" for user accounts.
+- Updating existing rows, matched by the id column, requires edit permission.
+- Reverting an import deletes content, so it requires delete permission.
+
+Rows you are not allowed to save are skipped, and field values you are not
+allowed to set are ignored.
+
 ## Usage
 
 1. Navigate to Administration > Content > Import CSV -
@@ -29,6 +43,9 @@ information, see
 1. Make sure that the file is in the UTF-8 format
 1. Select the file
 1. Press "Import"
+
+To roll back an import, navigate to the "History" tab and press "Revert" on the
+relevant row.
 
 ## Features
 

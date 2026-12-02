@@ -8,7 +8,11 @@
 #}
 {{ title_prefix }}
 <h3{{ title_attributes }}>
-  <a href="{{ url }}">{{ title }}</a>
+  {% if url %}
+    <a href="{{ url }}">{{ title }}</a>
+  {% else %}
+    {{ title }}
+  {% endif %}
 </h3>
 {{ title_suffix }}
 {% if snippet %}

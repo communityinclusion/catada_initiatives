@@ -3,7 +3,7 @@
 namespace Drupal\search_api_page\Form;
 
 use Drupal\Core\Cache\CacheableMetadata;
-use Drupal\Core\Entity\EntityStorageInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Form\BaseFormIdInterface;
 use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormStateInterface;
@@ -40,11 +40,11 @@ class SearchApiPageBlockForm extends FormBase implements BaseFormIdInterface {
   protected $pageId = 'uninitialized';
 
   /**
-   * The storage for Search API Page entities.
+   * The entity type manager.
    *
-   * @var \Drupal\Core\Entity\EntityStorageInterface
+   * @var \Drupal\Core\Entity\EntityTypeManagerInterface
    */
-  protected $pageStorage;
+  protected $entityTypeManager;
 
   /**
    * Constructs a new block form.
@@ -53,25 +53,23 @@ class SearchApiPageBlockForm extends FormBase implements BaseFormIdInterface {
    *   The language manager.
    * @param \Drupal\Core\Render\RendererInterface $renderer
    *   The renderer.
-   * @param \Drupal\Core\Entity\EntityStorageInterface $pageStorage
-   *   The search API page storage.
+   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entity_type_manager
+   *   The entity type manager.
    */
-  public function __construct(LanguageManagerInterface $language_manager, RendererInterface $renderer, EntityStorageInterface $pageStorage) {
+  public function __construct(LanguageManagerInterface $language_manager, RendererInterface $renderer, EntityTypeManagerInterface $entity_type_manager) {
     $this->languageManager = $language_manager;
     $this->renderer = $renderer;
-    $this->pageStorage = $pageStorage;
+    $this->entityTypeManager = $entity_type_manager;
   }
 
   /**
    * {@inheritdoc}
    */
   public static function create(ContainerInterface $container) {
-    /** @var \Drupal\Core\Entity\EntityTypeManagerInterface $entityTypeManager */
-    $entityTypeManager = $container->get('entity_type.manager');
     return new static(
       $container->get('language_manager'),
       $container->get('renderer'),
-      $entityTypeManager->getStorage('search_api_page')
+      $container->get('entity_type.manager')
     );
   }
 
@@ -104,7 +102,9 @@ class SearchApiPageBlockForm extends FormBase implements BaseFormIdInterface {
    */
   public function buildForm(array $form, FormStateInterface $form_state, $args = []) {
     /** @var \Drupal\search_api_page\SearchApiPageInterface $search_api_page */
-    $search_api_page = $this->pageStorage->load($this->pageId);
+    $search_api_page = $this->entityTypeManager
+      ->getStorage('search_api_page')
+      ->load($this->pageId);
     if (!$search_api_page) {
       return $form;
     }
@@ -122,10 +122,23 @@ class SearchApiPageBlockForm extends FormBase implements BaseFormIdInterface {
       $default_value = $args['keys'];
     }
 
-    if ($default_value === '') {
-      $request = $this->getRequest();
-      if ($request->attributes->get('search_api_page_name') === $search_api_page->id()) {
-        $default_value = $request->query->get('keys') ?? '';
+    $cache_contexts = ['languages:language_content', 'route.name'];
+    $request = $this->getRequest();
+
+    // Vary by search keys only on the search page.
+    if ($request->attributes->get('search_api_page_name') === $search_api_page->id()) {
+      if ($search_api_page->getCleanUrl()) {
+        // Vary by route if clean URLs are enabled.
+        $cache_contexts[] = 'route';
+        $request_keys = $request->attributes->get('keys');
+      }
+      else {
+        // Vary by query arg keys if clean URLs are disabled.
+        $cache_contexts[] = 'url.query_args:keys';
+        $request_keys = $request->query->get('keys');
+      }
+      if ($default_value === '') {
+        $default_value = $request_keys ?? '';
       }
     }
 
@@ -142,6 +155,9 @@ class SearchApiPageBlockForm extends FormBase implements BaseFormIdInterface {
       '#default_value' => $default_value,
       '#attributes' => ['title' => $keys_title],
     ];
+    if ($min_length = $search_api_page->getMinKeysLength()) {
+      $form['keys']['#attributes']['minlength'] = $min_length;
+    }
 
     $form['actions'] = ['#type' => 'actions'];
     $form['actions']['submit'] = [
@@ -159,16 +175,33 @@ class SearchApiPageBlockForm extends FormBase implements BaseFormIdInterface {
     // Dependency on search api config entity.
     $metadata = CacheableMetadata::createFromRenderArray($form);
     $metadata->addCacheableDependency($search_api_page);
-    $metadata->addCacheContexts(['languages:language_content', 'url']);
+    $metadata->addCacheContexts($cache_contexts);
     $metadata->applyTo($form);
 
     // Match the search form styling of Drupal core.
     $form['#attributes']['class'][] = 'search-form';
     $form['#attributes']['class'][] = 'search-block-form';
     $form['#attributes']['class'][] = 'container-inline';
+    $form['#attributes']['role'] = 'search';
     $form['actions']['submit']['#attributes']['class'][] = 'search-form__submit';
 
     return $form;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function validateForm(array &$form, FormStateInterface $form_state) {
+    /** @var \Drupal\search_api_page\SearchApiPageInterface $search_api_page */
+    $search_api_page = $this->entityTypeManager
+      ->getStorage('search_api_page')
+      ->load($form_state->getValue('search_api_page'));
+    $keys = trim($form_state->getValue('keys') ?? '');
+    $min_length = $search_api_page ? $search_api_page->getMinKeysLength() : 0;
+    if ($keys !== '' && mb_strlen($keys) < $min_length) {
+      $langcode = $this->languageManager->getCurrentLanguage(LanguageInterface::TYPE_CONTENT)->getId();
+      $form_state->setErrorByName('keys', $this->formatPlural($min_length, 'Search terms must be at least 1 character.', 'Search terms must be at least @count characters.', [], ['langcode' => $langcode]));
+    }
   }
 
   /**

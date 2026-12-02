@@ -23,6 +23,9 @@ search_api_page.search_api_page.*:
     limit:
       type: integer
       label: 'Limit'
+    min_keys_length:
+      type: integer
+      label: 'Minimum search length'
     searched_fields:
       type: sequence
       label: 'Searched fields'
@@ -46,9 +49,15 @@ search_api_page.search_api_page.*:
     show_search_form:
       type: boolean
       label: 'Show search form'
+    highlight_titles:
+      type: boolean
+      label: 'Highlight titles'
     parse_mode:
       type: string
       label: 'Parse mode'
+    parse_mode_conjunction:
+      type: string
+      label: 'Parse mode conjunction'
     uuid:
       type: string
 

@@ -2,6 +2,7 @@
 
 namespace Drupal\csv_importer\Controller;
 
+use Drupal\Core\Access\CsrfTokenGenerator;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Datetime\DateFormatterInterface;
@@ -33,6 +34,11 @@ class HistoryController extends ControllerBase {
   protected DateFormatterInterface $dateFormatter;
 
   /**
+   * The CSRF token generator service.
+   */
+  protected CsrfTokenGenerator $csrfToken;
+
+  /**
    * HistoryController constructor.
    *
    * @param \Drupal\Core\Database\Connection $database
@@ -41,15 +47,19 @@ class HistoryController extends ControllerBase {
    *   The entity type manager.
    * @param \Drupal\Core\Datetime\DateFormatterInterface $date_formatter
    *   The date formatter service.
+   * @param \Drupal\Core\Access\CsrfTokenGenerator $csrf_token
+   *   The CSRF token generator service.
    */
   public function __construct(
     Connection $database,
     EntityTypeManagerInterface $entity_type_manager,
     DateFormatterInterface $date_formatter,
+    CsrfTokenGenerator $csrf_token,
   ) {
     $this->database = $database;
     $this->entityTypeManager = $entity_type_manager;
     $this->dateFormatter = $date_formatter;
+    $this->csrfToken = $csrf_token;
   }
 
   /**
@@ -59,7 +69,8 @@ class HistoryController extends ControllerBase {
     return new static(
       $container->get('database'),
       $container->get('entity_type.manager'),
-      $container->get('date.formatter')
+      $container->get('date.formatter'),
+      $container->get('csrf_token')
     );
   }
 
@@ -96,9 +107,14 @@ class HistoryController extends ControllerBase {
       $operations = [];
 
       if ($status_int === 0) {
+        $revert_url = Url::fromRoute('csv_importer.revert', ['import_id' => $import->id]);
+        $revert_url->setOption('query', [
+          'token' => $this->csrfToken->get($revert_url->getInternalPath()),
+        ]);
+
         $operations['revert'] = [
           'title' => $this->t('Revert'),
-          'url' => Url::fromRoute('csv_importer.revert', ['import_id' => $import->id]),
+          'url' => $revert_url,
           'attributes' => [
             'class' => ['button', 'button--small', 'button--danger'],
           ],
@@ -170,6 +186,7 @@ class HistoryController extends ControllerBase {
     $entity_ids = unserialize($import->entity_ids, ['allowed_classes' => FALSE]);
     $entity_ids = is_array($entity_ids) ? $entity_ids : [];
     $deleted_count = 0;
+    $denied_count = 0;
 
     if (!empty($entity_ids)) {
       try {
@@ -178,6 +195,11 @@ class HistoryController extends ControllerBase {
 
         foreach ($entities as $entity) {
           try {
+            if (!$entity->access('delete', $this->currentUser())) {
+              $denied_count++;
+              continue;
+            }
+
             $entity->delete();
             $deleted_count++;
           }
@@ -189,12 +211,24 @@ class HistoryController extends ControllerBase {
           }
         }
 
-        $this->database->update('csv_importer_history')
-          ->fields(['status' => 1])
-          ->condition('id', $import_id)
-          ->execute();
+        if (!$denied_count) {
+          $this->database->update('csv_importer_history')
+            ->fields(['status' => 1])
+            ->condition('id', $import_id)
+            ->execute();
+        }
 
         $this->messenger()->addStatus($this->t('Successfully reverted import. Deleted @count entities.', ['@count' => $deleted_count]));
+
+        if ($denied_count) {
+          $this->messenger()->addWarning($this->t('@count entities were kept because you do not have permission to delete them.', ['@count' => $denied_count]));
+
+          $this->getLogger('csv_importer')->warning('Revert of import @id: user %user is not allowed to delete @count entities, which were kept.', [
+            '@id' => $import_id,
+            '%user' => $this->currentUser()->getAccountName(),
+            '@count' => $denied_count,
+          ]);
+        }
       }
       catch (\Exception $e) {
         $this->messenger()->addError($this->t('Error during revert: @message', ['@message' => $e->getMessage()]));

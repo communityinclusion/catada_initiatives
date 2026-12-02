@@ -77,7 +77,7 @@ class BlockTest extends FunctionalTestBase {
    * Tests that the search form block works.
    */
   public function testSearchForm() {
-    $form = $this->getSession()->getPage()->find('css', '.search-form form');
+    $form = $this->getSession()->getPage()->find('css', 'form.search-form');
     $form->fillField('Search', 'Owls');
     $form->submit();
 
@@ -101,7 +101,7 @@ class BlockTest extends FunctionalTestBase {
    * Tests search forms search on the correct page when multiple configured.
    */
   public function testSearchFormsSearchOnCorrectPage() {
-    $forms = $this->getSession()->getPage()->findAll('css', '.search-form form');
+    $forms = $this->getSession()->getPage()->findAll('css', 'form.search-form');
     $form = end($forms);
     $form->fillField('Search', 'Owls');
     $form->submit();
@@ -115,12 +115,13 @@ class BlockTest extends FunctionalTestBase {
    * Tests that only the initiating search block has the keys as default value.
    */
   public function testDefaultValue() {
-    $form = $this->getSession()->getPage()->find('css', '.search-form form');
+    $form = $this->getSession()->getPage()->find('css', 'form.search-form');
     $form->fillField('Search', 'Owls');
     $form->submit();
 
     $this->assertSession()->fieldValueEquals("edit-keys", 'Owls');
-    $this->assertSession()->fieldValueEquals('edit-keys--2', '');
+    $this->assertSession()->fieldValueEquals('edit-keys--2', 'Owls');
+    $this->assertSession()->fieldValueEquals('edit-keys--3', '');
   }
 
   /**

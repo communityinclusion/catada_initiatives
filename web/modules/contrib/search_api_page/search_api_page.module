@@ -98,33 +98,66 @@ function search_api_page_theme() {
         'search_help' => NULL,
         'results' => NULL,
         'pager' => NULL,
+        'search_api_page' => NULL,
       ],
     ],
     'search_api_page_result' => [
       'variables' => [
         'item' => NULL,
         'entity' => NULL,
+        'search_api_page' => NULL,
+        'highlight_title' => FALSE,
       ],
     ],
   ];
 }
 
 /**
+ * Implements hook_theme_suggestions_HOOK() for search_api_page.
+ */
+function search_api_page_theme_suggestions_search_api_page(array $variables) {
+  if (empty($variables['search_api_page'])) {
+    return [];
+  }
+  return ['search_api_page__' . $variables['search_api_page']];
+}
+
+/**
+ * Implements hook_theme_suggestions_HOOK() for search_api_page_result.
+ */
+function search_api_page_theme_suggestions_search_api_page_result(array $variables) {
+  if (empty($variables['search_api_page'])) {
+    return [];
+  }
+  return ['search_api_page_result__' . $variables['search_api_page']];
+}
+
+/**
  * Process variables for search-api-page-result.tpl.php.
  */
 function template_preprocess_search_api_page_result(&$variables) {
-  /** @var \Drupal\Core\Entity\EntityInterface $entity */
+  /** @var \Drupal\Core\Entity\EntityInterface|null $entity */
   $entity = $variables['entity'];
   /** @var \Drupal\search_api\Item\ItemInterface $item */
   $item = $variables['item'];
+  $datasource = $item->getDatasource();
+  $originalObject = $item->getOriginalObject();
 
   $variables['snippet'] = ['#markup' => $item->getExcerpt()];
-  $variables['title'] = $entity->label();
+  $variables['title'] = $datasource->getItemLabel($originalObject);
+  if ($variables['highlight_title'] && $entity && ($label_key = $entity->getEntityType()->getKey('label'))) {
+    $fields = \Drupal::service('search_api.fields_helper')
+      ->filterForPropertyPath($item->getIndex()->getFields(), $item->getDatasourceId(), $label_key);
+    $highlighted = array_intersect_key($item->getExtraData('highlighted_fields', []), $fields);
+    if ($highlighted && ($value = reset($highlighted)[0] ?? NULL)) {
+      $variables['title'] = ['#markup' => $value];
+    }
+  }
   if ($entity instanceof File) {
     $variables['url'] = $entity->createFileUrl();
   }
-  elseif ($entity->hasLinkTemplate('canonical')) {
-    $variables['url'] = $entity->toUrl()->toString();
+  elseif ($url = $datasource->getItemUrl($originalObject)) {
+    $variables['url'] = $url->toString();
   }
 
   $info = [];

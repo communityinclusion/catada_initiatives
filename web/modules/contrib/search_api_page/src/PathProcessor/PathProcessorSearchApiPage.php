@@ -132,8 +132,8 @@ class PathProcessorSearchApiPage implements InboundPathProcessorInterface, Outbo
     // Skip processing of no 'Search API Page' routes.
     // Cannot inject path.validator due to circular dependency through router.
     // @phpstan-ignore-next-line globalDrupalDependencyInjection.useDependencyInjection
-    $url_object = \Drupal::service('path.validator')->getUrlIfValid($path);
-    if ($url_object && strpos($url_object->getRouteName(), 'search_api_page.') !== 0) {
+    $url_object = \Drupal::service('path.validator')->getUrlIfValidWithoutAccessCheck($path);
+    if (!$url_object || strpos($url_object->getRouteName(), 'search_api_page.') !== 0) {
       return $path;
     }
 

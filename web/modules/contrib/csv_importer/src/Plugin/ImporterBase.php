@@ -5,9 +5,11 @@ namespace Drupal\csv_importer\Plugin;
 use Drupal\Component\Utility\Unicode;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\FieldableEntityInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
+use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\File\FileExists;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Plugin\PluginBase;
@@ -30,6 +32,11 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 abstract class ImporterBase extends PluginBase implements ImporterInterface {
 
   use StringTranslationTrait;
+
+  /**
+   * Fields driving the import itself, excluded from field access filtering.
+   */
+  const FIELDS_CONTROL = ['langcode'];
 
   /**
    * The entity type manager service.
@@ -102,6 +109,13 @@ abstract class ImporterBase extends PluginBase implements ImporterInterface {
   protected $streamWrapperManager;
 
   /**
+   * The current user service.
+   *
+   * @var \Drupal\Core\Session\AccountProxyInterface
+   */
+  protected $currentUser;
+
+  /**
    * Constructs ImporterBase object.
    *
    * @param array $configuration
@@ -130,8 +144,10 @@ abstract class ImporterBase extends PluginBase implements ImporterInterface {
    *   The messenger service.
    * @param \Drupal\Core\StreamWrapper\StreamWrapperManagerInterface $stream_wrapper_manager
    *   The stream wrapper manager service.
+   * @param \Drupal\Core\Session\AccountProxyInterface $current_user
+   *   The current user service.
    */
-  final public function __construct(array $configuration, $plugin_id, $plugin_definition, EntityTypeManagerInterface $entity_type_manager, ConfigFactoryInterface $config, FileRepositoryInterface $file_repository, ModuleHandlerInterface $module_handler, LoggerChannelFactoryInterface $logger_factory, LanguageManagerInterface $language_manager, Connection $database, TimeInterface $time, MessengerInterface $messenger, StreamWrapperManagerInterface $stream_wrapper_manager) {
+  final public function __construct(array $configuration, $plugin_id, $plugin_definition, EntityTypeManagerInterface $entity_type_manager, ConfigFactoryInterface $config, FileRepositoryInterface $file_repository, ModuleHandlerInterface $module_handler, LoggerChannelFactoryInterface $logger_factory, LanguageManagerInterface $language_manager, Connection $database, TimeInterface $time, MessengerInterface $messenger, StreamWrapperManagerInterface $stream_wrapper_manager, AccountProxyInterface $current_user) {
     parent::__construct($configuration, $plugin_id, $plugin_definition);
     $this->entityTypeManager = $entity_type_manager;
     $this->config = $config;
@@ -143,6 +159,7 @@ abstract class ImporterBase extends PluginBase implements ImporterInterface {
     $this->time = $time;
     $this->messenger = $messenger;
     $this->streamWrapperManager = $stream_wrapper_manager;
+    $this->currentUser = $current_user;
   }
 
   /**
@@ -162,7 +179,8 @@ abstract class ImporterBase extends PluginBase implements ImporterInterface {
       $container->get('database'),
       $container->get('datetime.time'),
       $container->get('messenger'),
-      $container->get('stream_wrapper_manager')
+      $container->get('stream_wrapper_manager'),
+      $container->get('current_user')
     );
   }
 
@@ -282,12 +300,18 @@ abstract class ImporterBase extends PluginBase implements ImporterInterface {
       $langcode = $this->languageManager->isMultilingual() && !empty($content['langcode']) && isset($languages[$content['langcode']]) ? $content['langcode'] : $langcode_default;
 
       if ($entity) {
+        if (!$entity->access('update', $this->currentUser)) {
+          return $this->denied($context, 'update');
+        }
+
         if ($entity->hasTranslation($langcode)) {
           $translation = $entity->getTranslation($langcode);
         }
         else {
           $translation = $entity->addTranslation($langcode);
         }
+
+        $content = $this->allowed($translation, $content, $context);
 
         foreach ($content as $field => $value) {
           if ($field !== 'langcode') {
@@ -307,7 +331,24 @@ abstract class ImporterBase extends PluginBase implements ImporterInterface {
         }
       }
       else {
-        $entity = $entity_storage->create($content);
+        $bundle_key = $entity_definition->getKey('bundle');
+        $values_empty = [];
+
+        if ($bundle_key) {
+          $values_empty[$bundle_key] = $content[$bundle_key] ?? $entity_type_bundle;
+        }
+
+        if ($entity_definition->hasKey('langcode')) {
+          $values_empty[$entity_definition->getKey('langcode')] = $langcode;
+        }
+
+        $entity_empty = $entity_storage->create($values_empty);
+
+        if (!$entity_empty->access('create', $this->currentUser)) {
+          return $this->denied($context, 'create');
+        }
+
+        $entity = $entity_storage->create($this->allowed($entity_empty, $content, $context));
         $saved = $entity;
 
         if ($entity->save()) {
@@ -347,6 +388,95 @@ abstract class ImporterBase extends PluginBase implements ImporterInterface {
       : 1;
 
     return $context;
+  }
+
+  /**
+   * Record a row skipped because the current user lacks entity access.
+   *
+   * @param array $context
+   *   The batch context.
+   * @param string $operation
+   *   The entity operation that was denied.
+   *
+   * @return array
+   *   The batch context.
+   */
+  protected function denied(array &$context, string $operation): array {
+    $row = $context['sandbox']['progress'];
+    $context['results']['denied'][] = $row;
+
+    $this->loggerFactory->get('csv_importer')->warning('Row @row skipped: user %user is not allowed to @operation @entity_type entities.', [
+      '@row' => $row,
+      '%user' => $this->currentUser->getAccountName(),
+      '@operation' => $operation,
+      '@entity_type' => $this->configuration['entity_type'],
+    ]);
+
+    $context['finished'] = $context['sandbox']['max'] > 0
+      ? $context['sandbox']['progress'] / $context['sandbox']['max']
+      : 1;
+
+    return $context;
+  }
+
+  /**
+   * Remove the values the current user is not allowed to edit.
+   *
+   * Field level access is checked separately from entity access so that
+   * restricted fields, such as the roles or password of a user, cannot be set
+   * from a CSV by an account that may create the entity but not edit those
+   * fields.
+   *
+   * @param \Drupal\Core\Entity\EntityInterface $entity
+   *   The entity the values are imported into.
+   * @param array $content
+   *   The values keyed by field name.
+   * @param array $context
+   *   The batch context.
+   *
+   * @return array
+   *   The values the current user is allowed to edit.
+   */
+  protected function allowed(EntityInterface $entity, array $content, array &$context): array {
+    if (!$entity instanceof FieldableEntityInterface) {
+      return $content;
+    }
+
+    $row = $context['sandbox']['progress'];
+    $definitions = $entity->getFieldDefinitions();
+    $definition = $entity->getEntityType();
+    $refused = [];
+
+    $control = static::FIELDS_CONTROL;
+
+    foreach (['id', 'uuid', 'bundle', 'revision'] as $key) {
+      if ($definition->hasKey($key)) {
+        $control[] = $definition->getKey($key);
+      }
+    }
+
+    foreach ($content as $field => $value) {
+      if (!isset($definitions[$field]) || in_array($field, $control, TRUE)) {
+        continue;
+      }
+
+      if (!$entity->get($field)->access('edit', $this->currentUser)) {
+        $refused[] = $field;
+        unset($content[$field]);
+      }
+    }
+
+    if ($refused) {
+      $context['results']['refused'][$row] = $refused;
+
+      $this->loggerFactory->get('csv_importer')->warning('Row @row: user %user is not allowed to set the field(s) @fields, which were ignored.', [
+        '@row' => $row,
+        '%user' => $this->currentUser->getAccountName(),
+        '@fields' => implode(', ', $refused),
+      ]);
+    }
+
+    return $content;
   }
 
   /**
@@ -442,6 +572,8 @@ abstract class ImporterBase extends PluginBase implements ImporterInterface {
       $updated_count = isset($results['updated']) ? count($results['updated']) : 0;
       $translation_count = isset($results['translations']) ? count($results['translations']) : 0;
       $skipped_count = isset($results['skipped']) ? count($results['skipped']) : 0;
+      $denied_count = isset($results['denied']) ? count($results['denied']) : 0;
+      $refused = isset($results['refused']) ? array_unique(array_merge(...array_values($results['refused']))) : [];
 
       $this->history($results);
 
@@ -457,6 +589,22 @@ abstract class ImporterBase extends PluginBase implements ImporterInterface {
         $this->messenger->addWarning(
           $this->t('@skipped_count row(s) were skipped because they could not be saved.', [
             '@skipped_count' => $skipped_count,
+          ]),
+        );
+      }
+
+      if ($denied_count) {
+        $this->messenger->addWarning(
+          $this->t('@denied_count row(s) were skipped because you do not have permission to create or edit this content.', [
+            '@denied_count' => $denied_count,
+          ]),
+        );
+      }
+
+      if ($refused) {
+        $this->messenger->addWarning(
+          $this->t('Some values were ignored because you do not have permission to set the field(s): @fields.', [
+            '@fields' => implode(', ', $refused),
           ]),
         );
       }

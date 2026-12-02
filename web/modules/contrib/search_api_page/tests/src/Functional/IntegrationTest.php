@@ -161,6 +161,7 @@ class IntegrationTest extends FunctionalTestBase {
     $this->checkSpacesinSearch();
     $this->checkSlashSearch();
     $this->checkUndefinedLanguageItemsAreFound();
+    $this->checkParseModeConjunction();
   }
 
   /**
@@ -180,6 +181,34 @@ class IntegrationTest extends FunctionalTestBase {
     $assert_session->pageTextContains('9 results found');
 
     $this->submitForm(['keys' => 'prey birds'], 'Search');
+    $assert_session->statusCodeEquals(200);
+    $assert_session->pageTextContains('9 results found');
+  }
+
+  /**
+   * Regression test for 3108496.
+   */
+  protected function checkParseModeConjunction() {
+    $assert_session = $this->assertSession();
+    $this->drupalGet('/search');
+    $assert_session->statusCodeEquals(200);
+
+    $this->submitForm(['keys' => 'diurnal Strigiformes'], 'Search');
+    $assert_session->statusCodeEquals(200);
+    $assert_session->pageTextContains('4 results found');
+
+    $step_changes = [
+      'path' => 'search',
+      'parse_mode' => 'terms',
+      'parse_mode_conjunction' => 'OR',
+    ];
+
+    $this->drupalGet('admin/config/search/search-api-pages/search');
+    $this->submitForm($step_changes, 'Save');
+
+    $this->drupalGet('/search');
+    $assert_session->statusCodeEquals(200);
+    $this->submitForm(['keys' => 'diurnal Strigiformes'], 'Search');
     $assert_session->statusCodeEquals(200);
     $assert_session->pageTextContains('9 results found');
   }
@@ -300,6 +329,32 @@ class IntegrationTest extends FunctionalTestBase {
     $this->submitForm(['keys' => 'Owls'], 'Search');
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->pageTextContains('9 results found');
+  }
+
+  /**
+   * Tests that the page query parameter is parsed like a core pager.
+   */
+  public function testPageQueryParameter() {
+    $this->drupalLogin($this->adminUser);
+    $this->setupSearchApi();
+    $this->setUpPage($this->index);
+    SearchApiPage::load('search')
+      ->set('limit', 5)
+      ->set('style', 'search_results')
+      ->save();
+
+    $cases = [
+      '1' => 4,
+      '1,,0,,,0' => 4,
+      'abc' => 5,
+      '-1' => 5,
+    ];
+    foreach ($cases as $page => $count) {
+      $this->drupalGet('/search/Owls', ['query' => ['page' => $page]]);
+      $this->assertSession()->statusCodeEquals(200);
+      $this->assertSession()->pageTextContains('9 results found');
+      $this->assertCount($count, $this->getSession()->getPage()->findAll('css', 'h3 > a'), "page=$page");
+    }
   }
 
 }

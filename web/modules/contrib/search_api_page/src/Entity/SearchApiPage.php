@@ -43,11 +43,14 @@ use Drupal\search_api_page\SearchApiPageInterface;
  *     "show_all_when_no_keys",
  *     "index",
  *     "limit",
+ *     "min_keys_length",
  *     "searched_fields",
  *     "style",
  *     "view_mode_configuration",
  *     "show_search_form",
+ *     "highlight_titles",
  *     "parse_mode",
+ *     "parse_mode_conjunction",
  *   }
  * )
  */
@@ -103,6 +106,13 @@ class SearchApiPage extends ConfigEntityBase implements SearchApiPageInterface {
   protected $limit = 10;
 
   /**
+   * The minimum number of characters in a search.
+   *
+   * @var int
+   */
+  protected $min_keys_length = 0;
+
+  /**
    * The searched fields.
    *
    * @var array
@@ -131,11 +141,25 @@ class SearchApiPage extends ConfigEntityBase implements SearchApiPageInterface {
   protected $show_search_form = TRUE;
 
   /**
+   * Whether to use highlighted titles in search results.
+   *
+   * @var bool
+   */
+  protected $highlight_titles = FALSE;
+
+  /**
    * The query parse mode.
    *
    * @var string
    */
   protected $parse_mode = 'direct';
+
+  /**
+   * The query parse mode conjunction.
+   *
+   * @var string
+   */
+  protected $parse_mode_conjunction = 'AND';
 
   /**
    * {@inheritdoc}
@@ -172,6 +196,13 @@ class SearchApiPage extends ConfigEntityBase implements SearchApiPageInterface {
    */
   public function getLimit() {
     return $this->limit;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getMinKeysLength() {
+    return (int) $this->min_keys_length;
   }
 
   /**
@@ -254,6 +285,13 @@ class SearchApiPage extends ConfigEntityBase implements SearchApiPageInterface {
   /**
    * {@inheritdoc}
    */
+  public function highlightTitles() {
+    return $this->highlight_titles;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
   public function showAllResultsWhenNoSearchIsPerformed() {
     return $this->show_all_when_no_keys;
   }
@@ -270,6 +308,13 @@ class SearchApiPage extends ConfigEntityBase implements SearchApiPageInterface {
    */
   public function getParseMode() {
     return $this->parse_mode;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getParseModeConjunction() {
+    return $this->parse_mode_conjunction;
   }
 
   /**

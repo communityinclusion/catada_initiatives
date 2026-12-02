@@ -42,6 +42,14 @@ interface SearchApiPageInterface extends ConfigEntityInterface {
   public function getLimit();
 
   /**
+   * Return the minimum number of characters in a search.
+   *
+   * @return int
+   *   The minimum length, or 0 for no minimum.
+   */
+  public function getMinKeysLength();
+
+  /**
    * Return the searched fields.
    *
    * @return string[]
@@ -99,6 +107,14 @@ interface SearchApiPageInterface extends ConfigEntityInterface {
   public function showSearchForm();
 
   /**
+   * Whether to use highlighted titles in search results.
+   *
+   * @return bool
+   *   TRUE when highlighted titles are used.
+   */
+  public function highlightTitles();
+
+  /**
    * Show all results when no search is performed.
    *
    * @return bool
@@ -121,5 +137,13 @@ interface SearchApiPageInterface extends ConfigEntityInterface {
    *   Can be any ID of a parse mode plugin.
    */
   public function getParseMode();
+
+  /**
+   * The conjunction to use for parsed query keywords.
+   *
+   * @return string
+   *   Either "AND" or "OR".
+   */
+  public function getParseModeConjunction();
 
 }

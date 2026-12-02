@@ -3,12 +3,15 @@
 namespace Drupal\Tests\csv_importer\Kernel;
 
 use Drupal\KernelTests\KernelTestBase;
+use Drupal\Tests\user\Traits\UserCreationTrait;
 use Drupal\csv_importer\Plugin\ImporterInterface;
 
 /**
  * Base class for CSV importer kernel tests.
  */
 abstract class ImporterKernelTestBase extends KernelTestBase {
+
+  use UserCreationTrait;
 
   /**
    * The entity type imported by the test.
@@ -38,6 +41,8 @@ abstract class ImporterKernelTestBase extends KernelTestBase {
     parent::setUp();
 
     $this->importerManager = $this->container->get('plugin.manager.importer');
+
+    $this->setUpCurrentUser(['uid' => 1], [], TRUE);
   }
 
   /**
