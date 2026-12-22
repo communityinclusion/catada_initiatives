@@ -1,0 +1,7 @@
+computed_field.computed_field_plugin.test_configurable:
+  type: mapping
+  label: 'Test plugin with configuration'
+  mapping:
+    string:
+      type: text
+      label: 'Output string'

@@ -24,6 +24,10 @@ final class GeneratedServiceProviderData {
                 \OpenTelemetry\API\Instrumentation\AutoInstrumentation\ExtensionHookManager::class, // open-telemetry/api 1.13.0 (extra.spi)
                 ] : []),
             ],
+            \OpenTelemetry\SDK\RegistrarInterface::class => [
+                \OpenTelemetry\Contrib\Otlp\Registrar::class, // open-telemetry/exporter-otlp 1.6.0 ("_register.php")
+                \OpenTelemetry\SDK\SdkRegistrar::class, // open-telemetry/sdk 1.18.0 ("_register.php")
+            ],
             \OpenTelemetry\API\Configuration\ConfigEnv\EnvComponentLoader::class => [
                 \OpenTelemetry\API\Instrumentation\Configuration\General\ConfigEnv\EnvComponentLoaderHttpConfig::class, // open-telemetry/sdk 1.18.0 (extra.spi)
                 \OpenTelemetry\API\Instrumentation\Configuration\General\ConfigEnv\EnvComponentLoaderPeerConfig::class, // open-telemetry/sdk 1.18.0 (extra.spi)
@@ -32,10 +36,6 @@ final class GeneratedServiceProviderData {
                 \OpenTelemetry\SDK\ConfigEnv\Distribution\DistributionConfigurationSdk::class, // open-telemetry/sdk 1.18.0 (extra.spi)
             ],
             \OpenTelemetry\SDK\Common\Configuration\Resolver\ResolverInterface::class => [
-            ],
-            \OpenTelemetry\SDK\RegistrarInterface::class => [
-                \OpenTelemetry\SDK\SdkRegistrar::class, // open-telemetry/sdk 1.18.0 ("_register.php")
-                \OpenTelemetry\Contrib\Otlp\Registrar::class, // open-telemetry/exporter-otlp 1.6.0 ("_register.php")
             ],
         };
     }
