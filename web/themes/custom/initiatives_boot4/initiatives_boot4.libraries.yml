@@ -6,6 +6,12 @@ global-styling:
     component:
       css/style.css: {}
       css/colors.css: {}
+  dependencies:
+    - core/jquery
+    - core/drupal.ajax
+    - core/drupal
+    - core/drupalSettings
+    - core/once
 bootstrap:
   js:
     /libraries/popper/popper.min.js: {}
